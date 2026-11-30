@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify
 from google.cloud import ndb
 
-from backend.handlers.regional import display_region_key
+from backend.handlers.regional import represented_region_key
 from backend.lib import formatters
 from backend.models.champion import Champion
 from backend.models.championship import Championship
@@ -81,11 +81,10 @@ def serialize_champions(champions):
 
 
 def region_championships(region, year_int):
-    """Return the championships that crown ``region``'s champions in ``year_int``.
+    """Return the championships that award ``region``'s titles in ``year_int``.
 
-    These are the region's regular and quiet (PBQ) championships of that year, matched
-    by the rule the championships overview uses (``display_region_key``). Passing
-    ``None`` as the competition to that rule leaves national championships out.
+    These are the region's regular and quiet (PBQ) championships, chosen by the same
+    rule as the championships overview (``represented_region_key``).
     """
     province_keys = Province.query(Province.region == region.key).fetch(keys_only=True)
     province_region = dict.fromkeys(province_keys, region.key)
@@ -94,7 +93,7 @@ def region_championships(region, year_int):
         championship
         for championship in Championship.query().iter()
         if championship.year == year_int
-        and display_region_key(championship, None, province_region, region_province_count) == region.key
+        and represented_region_key(championship, province_region, region_province_count) == region.key
     ]
 
 
@@ -106,10 +105,14 @@ def one_champion_per_event(champions, pbq_championship_keys):
     champions table shows a single title per event.
     ``pbq_championship_keys`` is the set of keys of the quiet championships.
     """
-    by_event = {}
-    for champion in sorted(champions, key=lambda c: c.championship in pbq_championship_keys):
-        by_event.setdefault(champion.event, champion)
-    return list(by_event.values())
+    regular, quiet = {}, {}
+    for champion in champions:
+        if champion.championship in pbq_championship_keys:
+            quiet[champion.event] = champion
+        else:
+            regular[champion.event] = champion
+    # Regular championships have higher priority.
+    return list({**quiet, **regular}.values())
 
 
 @bp.route("/champions_by_region/<region_id>/<year>")

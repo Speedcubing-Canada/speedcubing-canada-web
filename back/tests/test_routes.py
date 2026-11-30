@@ -388,16 +388,20 @@ def test_championships_overview_counts_quiet_and_national_championships(
     )
     make_championship("nationals_past", today - datetime.timedelta(days=400), national=True, host_province=alberta)
     make_championship("nationals_next", today + datetime.timedelta(days=200), national=True, host_province=alberta)
+    make_championship("nationals_fmc", today + datetime.timedelta(days=100), national=True, fmc=True, host_province=alberta)
+    make_championship("nationals_no_host", today + datetime.timedelta(days=100), national=True)
 
     overview = {region["id"]: region for region in client.get("/api/championships_overview").json}
 
     # The upcoming quiet championship is BC's next championship, at its coordinates in degrees.
     assert overview["bc"]["editions"] == [last_bc.year]
     assert overview["bc"]["upcoming"]["championship_id"] == "bc_pbq"
+    assert overview["bc"]["upcoming"]["year"] == (today + datetime.timedelta(days=30)).year
     assert overview["bc"]["upcoming"]["latitude"] == pytest.approx(49.2827)
     assert overview["bc"]["upcoming"]["longitude"] == pytest.approx(-123.1207)
     assert overview["bc"]["upcoming"]["registration_status"] == "status of bc_pbq_competition"
     # Nationals show up in the region that hosts them, but never as a past edition.
+    # The FMC nationals and the nationals without a host province start sooner than nationals_next, but are in no region.
     assert overview["pr"]["upcoming"]["championship_id"] == "nationals_next"
     assert overview["pr"]["editions"] == []
 

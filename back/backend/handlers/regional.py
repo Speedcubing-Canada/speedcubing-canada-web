@@ -16,10 +16,6 @@ bp = Blueprint("regional", __name__)
 client = ndb.Client()
 
 _WCA_COMPETITION_BASE_URL = "https://www.worldcubeassociation.org/api/v0/competitions"
-# Timeout of the WCA API request that reads a competition's registration window.
-# The championships overview does not respond until that request ends, and the
-# registration window is only a detail of the page, so a slow WCA API is given up on.
-_WCA_TIMEOUT_SECONDS = 8
 
 
 def _parse_iso(value):
@@ -51,7 +47,8 @@ def fetch_registration(competition_id, now=None):
     """
     now = now or datetime.datetime.now(datetime.UTC)
     try:
-        resp = requests.get(f"{_WCA_COMPETITION_BASE_URL}/{competition_id}", timeout=_WCA_TIMEOUT_SECONDS)
+        # Use a shorter timeout: the championships overview waits for this.
+        resp = requests.get(f"{_WCA_COMPETITION_BASE_URL}/{competition_id}", timeout=8)
         if resp.status_code != 200:
             logger.warning("WCA competition fetch failed for %s: %s", competition_id, resp.status_code)
             return None
@@ -92,22 +89,16 @@ def _degrees(microdegrees):
     return None if microdegrees is None else microdegrees / 1_000_000
 
 
-def display_region_key(championship, competition, province_region, region_province_count):
-    """Return the region key a championship represents on the map, or ``None`` to skip.
+def represented_region_key(championship, province_region, region_province_count):
+    """Return the key of the region whose title ``championship`` awards, or ``None``.
 
-    Regional championships map to their region. A provincial championship maps to its
-    province's region only when that region has a single province (BC/ON/QC) - otherwise
-    it is a sub-provincial championship within a multi-province region and is not the
-    region's headline championship. Quiet (PBQ) championships map like regular ones.
-
-    A national championship maps to the region of the province that hosts it, or to
-    ``None`` when its competition or host province is unknown. The national FMC
-    championship never appears: it is held in several cities at once.
+    A regional championship represents its region. A provincial championship represents
+    its province's region only when that region has a single province (BC/ON/QC); in a
+    multi-province region it is a sub-regional title. Quiet (PBQ) championships count
+    like regular ones. National championships award no regional title.
     """
     if championship.national_championship:
-        if championship.is_fmc or competition is None:
-            return None
-        return province_region.get(competition.province)
+        return None
     if championship.region:
         return championship.region
     if championship.province:
@@ -141,7 +132,14 @@ def championships_overview():
         competitions = ndb.get_multi([c.competition for c in championships])
         entries_by_region = {}
         for championship, competition in zip(championships, competitions, strict=False):
-            region_key = display_region_key(championship, competition, province_region, region_province_count)
+            if championship.national_championship:
+                # Nationals award no regional title, but the map shows them in the host region.
+                # The national FMC championship is held in several cities at once, so it gets no region.
+                if championship.is_fmc or competition is None:
+                    continue
+                region_key = province_region.get(competition.province)
+            else:
+                region_key = represented_region_key(championship, province_region, region_province_count)
             if region_key is not None:
                 entries_by_region.setdefault(region_key, []).append((championship, competition))
 
@@ -149,11 +147,8 @@ def championships_overview():
         output = []
         for region in regions:
             entries = entries_by_region.get(region.key, [])
-            # The frontend offers each year in ``editions`` as a past edition and loads
-            # that year's regional champions. A championship that has not ended yet has
-            # no champions. National champions are listed on the WCA website and are not
-            # repeated on this page. Both kinds are left out, because either would show
-            # as an edition with an empty champions list.
+            # Each edition links to that year's regional champions. Skip championships
+            # that haven't ended (no champions yet) and nationals (their champions are on the WCA site).
             editions = sorted(
                 {comp.year for champ, comp in entries if comp and comp.end_date < today and not champ.national_championship},
                 reverse=True,
@@ -167,6 +162,7 @@ def championships_overview():
                     "championship_id": championship.key.id(),
                     "competition_id": competition.key.id(),
                     "name": competition.name,
+                    "year": competition.year,
                     "start_date": competition.start_date.isoformat() if competition.start_date else None,
                     "end_date": competition.end_date.isoformat() if competition.end_date else None,
                     "city": competition.city_name,

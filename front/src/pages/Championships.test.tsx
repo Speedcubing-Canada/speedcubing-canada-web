@@ -14,6 +14,7 @@ const OVERVIEW = [
       championship_id: "qc_2026_pbq",
       competition_id: "ChampionnatQCSilencieux2026",
       name: "Championnat Québécois Silencieux 2026",
+      year: 2026,
       start_date: "2026-12-06",
       end_date: "2026-12-06",
       city: "Montréal",

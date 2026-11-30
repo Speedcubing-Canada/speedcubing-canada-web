@@ -40,6 +40,7 @@ export interface UpcomingChampionship {
   championship_id: string;
   competition_id: string;
   name: string;
+  year: number;
   start_date: string | null;
   end_date: string | null;
   city: string | null;

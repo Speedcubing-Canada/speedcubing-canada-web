@@ -464,12 +464,7 @@ export const RegionPanel: React.FC<RegionPanelProps> = ({
   if (upcoming) {
     statusChip = (
       <Chip
-        label={t("championships.statusAnnounced", {
-          // The upcoming championship can be next year's, so the chip shows
-          // the year of its ISO start date. The current year is only the
-          // fallback for a championship without a start date.
-          year: upcoming.start_date?.slice(0, 4) ?? year,
-        })}
+        label={t("championships.statusAnnounced", { year: upcoming.year })}
         color="primary"
         size="small"
         sx={{ fontWeight: 700 }}

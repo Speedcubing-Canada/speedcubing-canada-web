@@ -20,9 +20,9 @@ from backend.handlers.champions_table import (
 from backend.handlers.regional import (
     _upcoming_championship,
     add_registrations,
-    display_region_key,
     fetch_registration,
     registration_status,
+    represented_region_key,
 )
 from backend.lib.residency import resolve_residency
 from backend.models.championship import Championship
@@ -140,7 +140,7 @@ def test_upcoming_none_when_all_past():
 
 
 # ---------------------------------------------------------------------------
-# regional.display_region_key (single-province mapping, quiet and national championships)
+# regional.represented_region_key (single-province mapping, quiet and national championships)
 # ---------------------------------------------------------------------------
 
 BC_REGION = object()
@@ -151,54 +151,37 @@ PROVINCE_REGION = {BC_PROVINCE: BC_REGION, AB_PROVINCE: PR_REGION}
 REGION_PROVINCE_COUNT = {BC_REGION: 1, PR_REGION: 3}
 
 
-def _champ(region=None, province=None, national=False, pbq=False, fmc=False):
+def _champ(region=None, province=None, national=False, pbq=False):
     c = MagicMock()
     c.region = region
     c.province = province
     c.national_championship = national
     c.is_pbq = pbq
-    c.is_fmc = fmc
     return c
 
 
-def _hosted_in(province):
-    competition = MagicMock()
-    competition.province = province
-    return competition
+def test_represented_region_regional_maps_to_region():
+    assert represented_region_key(_champ(region=PR_REGION), PROVINCE_REGION, REGION_PROVINCE_COUNT) is PR_REGION
 
 
-def test_display_region_regional_maps_to_region():
-    assert display_region_key(_champ(region=PR_REGION), None, PROVINCE_REGION, REGION_PROVINCE_COUNT) is PR_REGION
-
-
-def test_display_region_single_province_provincial_maps_to_region():
+def test_represented_region_single_province_provincial_maps_to_region():
     # BC provincial championship -> BC region (single province).
-    assert display_region_key(_champ(province=BC_PROVINCE), None, PROVINCE_REGION, REGION_PROVINCE_COUNT) is BC_REGION
+    assert represented_region_key(_champ(province=BC_PROVINCE), PROVINCE_REGION, REGION_PROVINCE_COUNT) is BC_REGION
 
 
-def test_display_region_multi_province_provincial_skipped():
+def test_represented_region_multi_province_provincial_skipped():
     # Alberta provincial championship within multi-province Prairies -> not the region's championship.
-    assert display_region_key(_champ(province=AB_PROVINCE), None, PROVINCE_REGION, REGION_PROVINCE_COUNT) is None
+    assert represented_region_key(_champ(province=AB_PROVINCE), PROVINCE_REGION, REGION_PROVINCE_COUNT) is None
 
 
-def test_display_region_pbq_maps_like_regular():
+def test_represented_region_pbq_maps_like_regular():
     pbq = _champ(province=BC_PROVINCE, pbq=True)
-    assert display_region_key(pbq, None, PROVINCE_REGION, REGION_PROVINCE_COUNT) is BC_REGION
+    assert represented_region_key(pbq, PROVINCE_REGION, REGION_PROVINCE_COUNT) is BC_REGION
 
 
-def test_display_region_national_maps_to_host_region():
-    # Nationals hosted in Alberta light up the Prairies, even though Alberta is not a single-province region.
-    national = _champ(national=True)
-    edmonton = _hosted_in(AB_PROVINCE)
-    assert display_region_key(national, edmonton, PROVINCE_REGION, REGION_PROVINCE_COUNT) is PR_REGION
-
-
-def test_display_region_national_without_single_host_skipped():
-    fmc = _champ(national=True, fmc=True)
-    assert display_region_key(fmc, _hosted_in(AB_PROVINCE), PROVINCE_REGION, REGION_PROVINCE_COUNT) is None
-    national = _champ(national=True)
-    assert display_region_key(national, None, PROVINCE_REGION, REGION_PROVINCE_COUNT) is None
-    assert display_region_key(national, _hosted_in(None), PROVINCE_REGION, REGION_PROVINCE_COUNT) is None
+def test_represented_region_national_awards_no_regional_title():
+    national = _champ(region=PR_REGION, national=True)
+    assert represented_region_key(national, PROVINCE_REGION, REGION_PROVINCE_COUNT) is None
 
 
 # ---------------------------------------------------------------------------

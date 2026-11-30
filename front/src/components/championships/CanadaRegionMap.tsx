@@ -68,13 +68,13 @@ const Y_60N = 767.18;
 
 const mercator = (latitude: number) =>
   Math.log(Math.tan(Math.PI / 4 + (latitude * Math.PI) / 360));
-const X_PER_DEGREE = (X_110W - X_120W) / 10;
-const Y_PER_MERCATOR = (Y_49N - Y_60N) / (mercator(60) - mercator(49));
+const X_PER_LONGITUDE_DEGREE = (X_110W - X_120W) / 10;
+const Y_PER_MERCATOR_UNIT = (Y_49N - Y_60N) / (mercator(60) - mercator(49));
 
 export function projectToMap(latitude: number, longitude: number) {
   return {
-    x: X_110W + X_PER_DEGREE * (longitude + 110),
-    y: Y_49N - Y_PER_MERCATOR * (mercator(latitude) - mercator(49)),
+    x: X_110W + X_PER_LONGITUDE_DEGREE * (longitude + 110),
+    y: Y_49N - Y_PER_MERCATOR_UNIT * (mercator(latitude) - mercator(49)),
   };
 }
 
