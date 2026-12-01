@@ -1,5 +1,6 @@
 import datetime
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from flask import Blueprint, jsonify
@@ -46,7 +47,8 @@ def fetch_registration(competition_id, now=None):
     """
     now = now or datetime.datetime.now(datetime.UTC)
     try:
-        resp = requests.get(f"{_WCA_COMPETITION_BASE_URL}/{competition_id}", timeout=10)
+        # Use a shorter timeout: the championships overview waits for this.
+        resp = requests.get(f"{_WCA_COMPETITION_BASE_URL}/{competition_id}", timeout=8)
         if resp.status_code != 200:
             logger.warning("WCA competition fetch failed for %s: %s", competition_id, resp.status_code)
             return None
@@ -64,15 +66,38 @@ def fetch_registration(competition_id, now=None):
     }
 
 
-def display_region_key(championship, province_region, region_province_count):
-    """Return the region key a championship represents on the map, or ``None`` to skip.
+def add_registrations(upcoming_championships):
+    """Fill in the registration window of each upcoming championship payload, in place.
 
-    Regional championships map to their region. A provincial championship maps to its
-    province's region only when that region has a single province (BC/ON/QC) - otherwise
-    it is a sub-provincial championship within a multi-province region and is not the
-    region's headline championship. National and PBQ championships never appear.
+    Each window costs one WCA API request. The requests run at the same time, so the
+    caller waits for the slowest request and not for the sum of them. A payload for
+    which ``fetch_registration`` returns ``None`` keeps its registration fields unchanged.
+
+    ``fetch_registration`` runs in worker threads, which have no ndb context, so it
+    must not read the datastore.
     """
-    if championship.national_championship or championship.is_pbq:
+    if not upcoming_championships:
+        return
+    with ThreadPoolExecutor(max_workers=len(upcoming_championships)) as pool:
+        registrations = pool.map(fetch_registration, [u["competition_id"] for u in upcoming_championships])
+        for upcoming, registration in zip(upcoming_championships, registrations, strict=True):
+            if registration:
+                upcoming.update(registration)
+
+
+def _degrees(microdegrees):
+    return None if microdegrees is None else microdegrees / 1_000_000
+
+
+def represented_region_key(championship, province_region, region_province_count):
+    """Return the key of the region whose title ``championship`` awards, or ``None``.
+
+    A regional championship represents its region. A provincial championship represents
+    its province's region only when that region has a single province (BC/ON/QC); in a
+    multi-province region it is a sub-regional title. Quiet (PBQ) championships count
+    like regular ones. National championships award no regional title.
+    """
+    if championship.national_championship:
         return None
     if championship.region:
         return championship.region
@@ -84,7 +109,7 @@ def display_region_key(championship, province_region, region_province_count):
 
 
 def _upcoming_championship(entries, today):
-    """Pick the nearest non-past regional championship from ``[(championship, competition)]``."""
+    """Pick the nearest championship that has not ended from ``[(championship, competition)]``."""
     future = [(c, comp) for c, comp in entries if comp and comp.end_date >= today]
     if not future:
         return None
@@ -107,7 +132,14 @@ def championships_overview():
         competitions = ndb.get_multi([c.competition for c in championships])
         entries_by_region = {}
         for championship, competition in zip(championships, competitions, strict=False):
-            region_key = display_region_key(championship, province_region, region_province_count)
+            if championship.national_championship:
+                # Nationals award no regional title, but the map shows them in the host region.
+                # The national FMC championship is held in several cities at once, so it gets no region.
+                if championship.is_fmc or competition is None:
+                    continue
+                region_key = province_region.get(competition.province)
+            else:
+                region_key = represented_region_key(championship, province_region, region_province_count)
             if region_key is not None:
                 entries_by_region.setdefault(region_key, []).append((championship, competition))
 
@@ -115,9 +147,12 @@ def championships_overview():
         output = []
         for region in regions:
             entries = entries_by_region.get(region.key, [])
-            # Past editions only - a championship that has not happened yet is surfaced
-            # via ``upcoming``, not as a past edition to browse champions for.
-            editions = sorted({comp.year for _, comp in entries if comp and comp.end_date < today}, reverse=True)
+            # Each edition links to that year's regional champions. Skip championships
+            # that haven't ended (no champions yet) and nationals (their champions are on the WCA site).
+            editions = sorted(
+                {comp.year for champ, comp in entries if comp and comp.end_date < today and not champ.national_championship},
+                reverse=True,
+            )
 
             upcoming = _upcoming_championship(entries, today)
             upcoming_json = None
@@ -127,18 +162,18 @@ def championships_overview():
                     "championship_id": championship.key.id(),
                     "competition_id": competition.key.id(),
                     "name": competition.name,
+                    "year": competition.year,
                     "start_date": competition.start_date.isoformat() if competition.start_date else None,
                     "end_date": competition.end_date.isoformat() if competition.end_date else None,
                     "city": competition.city_name,
+                    "latitude": _degrees(competition.latitude),
+                    "longitude": _degrees(competition.longitude),
                     "events": [e.id() for e in competition.events],
                     "wca_url": competition.get_wca_link(),
                     "registration_open": None,
                     "registration_close": None,
                     "registration_status": None,
                 }
-                registration = fetch_registration(competition.key.id())
-                if registration:
-                    upcoming_json.update(registration)
 
             output.append(
                 {
@@ -147,9 +182,9 @@ def championships_overview():
                     "championship_name": region.championship_name,
                     "provinces": sorted(provinces_by_region.get(region.key, [])),
                     "editions": editions,
-                    "announced": upcoming_json is not None,
                     "upcoming": upcoming_json,
                 },
             )
 
+        add_registrations([region_json["upcoming"] for region_json in output if region_json["upcoming"]])
         return jsonify(output)
