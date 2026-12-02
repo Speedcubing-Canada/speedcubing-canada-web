@@ -4,12 +4,19 @@ import react from "@vitejs/plugin-react";
 
 const CSP_NONCE_PLACEHOLDER = "__CSP_NONCE__";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   html: {
     cspNonce: CSP_NONCE_PLACEHOLDER,
   },
   resolve: {
+    // "node" and "development|production" are Vitest's defaults. Without
+    // "module-sync", tests load react-router twice (CJS for App, ESM for
+    // react-admin), so react-admin misses App's router and App.test.tsx fails.
+    conditions:
+      mode === "test"
+        ? ["node", "module-sync", "development|production"]
+        : undefined,
     alias: [
       {
         find: /^@mui\/icons-material\/(.*)$/,
@@ -41,4 +48,4 @@ export default defineConfig({
       thresholds: { lines: 13, functions: 12, branches: 14, statements: 12 },
     },
   },
-});
+}));
