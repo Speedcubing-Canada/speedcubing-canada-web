@@ -36,3 +36,18 @@ gcloud logging read \
   'resource.type="gce_instance" AND (textPayload:"STALE_CACHE_SKIPPED" OR jsonPayload.message:"STALE_CACHE_SKIPPED")' \
   --project=scc-production-398617 --freshness=30d --limit=5
 ```
+
+## `loader-failed-alert.json`
+
+Cloud Monitoring log-based alert policy that emails when the VM's startup script
+exits with an error, which means the nightly load did not finish. Do not rely on
+it for a load that is still running when the VM's scheduled stop cuts it off: the
+script may be killed before any error is logged.
+
+It uses the same notification channel as `stale-cache-alert.json`. To create it:
+
+```bash
+gcloud alpha monitoring policies create \
+  --policy-from-file=loader-failed-alert.json \
+  --project=scc-production-398617
+```

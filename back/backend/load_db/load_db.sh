@@ -15,9 +15,13 @@ python3 backend/load_db/delete_old_exports.py \
 echo "Done deleting old exports"
 
 SAVED_EXPORT=$(python3 backend/load_db/get_latest_export.py)
-LATEST_EXPORT=$(curl https://www.worldcubeassociation.org/export/results \
-| grep TSV:.*WCA_export \
-| sed -s 's/.*\(WCA_export[0-9A-Za-z_]*\).tsv.zip.*/\1/')
+# This link redirects to a zip file named after the latest export. The WCA limits how
+# often the link can be requested, so the download below uses the redirect target.
+EXPORT_URL=$(curl -fsSIL -o /dev/null -w '%{url_effective}' https://www.worldcubeassociation.org/export/results/v2/tsv)
+LATEST_EXPORT=$(grep -o 'WCA_export[0-9A-Za-z_]*' <<< "$EXPORT_URL") || {
+  echo "No export name found in $EXPORT_URL" >&2
+  exit 1
+}
 
 if [ "$SAVED_EXPORT" == "$LATEST_EXPORT" ]
 then
@@ -29,14 +33,13 @@ fi
 if [ "$SAVED_EXPORT" != "$LATEST_EXPORT" ]
 then
   echo "Downloading $LATEST_EXPORT"
-  URL_TO_FETCH="https://www.worldcubeassociation.org/export/results/v2/tsv"
   EXPORT_DIR="exports/$LATEST_EXPORT"
   mkdir -p exports/
   rm -rf ./$EXPORT_DIR
   mkdir $EXPORT_DIR
   ZIP_FILE="$EXPORT_DIR/$LATEST_EXPORT.tsv.zip"
 
-  curl -L $URL_TO_FETCH > $ZIP_FILE
+  curl -f "$EXPORT_URL" > $ZIP_FILE
   unzip $ZIP_FILE -d $EXPORT_DIR
   rm $ZIP_FILE
 
